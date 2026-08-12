@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Dashboard for evaluating and visualizing experiment results.">
+    <title>Advanced Experiment Dashboard</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.7);
+            --panel-border: rgba(255, 255, 255, 0.1);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent: #3b82f6;
+            --accent-hover: #60a5fa;
+            --glass-blur: 12px;
+            
+            /* Family Colors */
+            --color-monolingual: #10b981; /* Emerald */
+            --color-dochplt: #3b82f6;     /* Blue */
+            --color-fineopus: #8b5cf6;    /* Purple */
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top left, #1e293b, var(--bg-color));
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+        }
+
+        /* Sidebar styling */
+        .sidebar {
+            width: 320px;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(var(--glass-blur));
+            border-right: 1px solid var(--panel-border);
+            padding: 2rem 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            height: 100vh;
+            position: sticky;
+            top: 0;
+            overflow-y: auto;
+            box-sizing: border-box;
+            box-shadow: 5px 0 20px rgba(0,0,0,0.3);
+        }
+
+        .main-content {
+            flex: 1;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+            box-sizing: border-box;
+            max-width: calc(100vw - 320px);
+        }
+
+        h1 {
+            font-size: 1.8rem;
+            margin: 0;
+            background: linear-gradient(90deg, #60a5fa, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            line-height: 1.2;
+        }
+
+        h2 { font-size: 1.2rem; margin: 0 0 1rem 0; font-weight: 500; }
+
+        .glass-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(var(--glass-blur));
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+
+        label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        input[type="file"], select {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--panel-border);
+            color: var(--text-main);
+            padding: 0.75rem;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.95rem;
+            outline: none;
+            transition: all 0.2s;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        input[type="file"]::file-selector-button {
+            background: var(--accent);
+            border: none;
+            color: white;
+            padding: 0.4rem 0.8rem;
+            border-radius: 6px;
+            margin-right: 1rem;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        
+        select:hover, input[type="file"]:hover { border-color: var(--accent); }
+        select:focus { box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.3); }
+
+        .legend-info {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-top: 1rem;
+            padding: 1rem;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
+        .color-box { width: 12px; height: 12px; border-radius: 3px; }
+        .line-box { width: 16px; height: 2px; background: white; }
+        .line-dash { background: transparent; border-top: 2px dashed white; }
+
+        #chart-container {
+            width: 100%;
+            height: 700px;
+            position: relative;
+        }
+
+        .empty-state {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div>
+            <h1>Dashboard</h1>
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem;">Results filtering & grouping</p>
+        </div>
+
+        <div class="control-group">
+            <label>1. Load Results.csv</label>
+            <input type="file" id="csvFileInput" accept=".csv" />
+        </div>
+
+        <div id="filtersArea" style="display: none; flex-direction: column; gap: 1rem;">
+            <div class="control-group">
+                <label>View Mode</label>
+                <select id="viewMode">
+                    <option value="average_family">Average by Family (Cross-Language)</option>
+                    <option value="overview">Overview</option>
+                    <option value="by_language">By Language</option>
+                    <option value="by_shot">By Shot</option>
+                </select>
+            </div>
+
+            <div class="control-group" id="langGroup" style="display: none;">
+                <label>Language</label>
+                <select id="langSelect"></select>
+            </div>
+
+            <div class="control-group" id="shotGroup" style="display: none;">
+                <label>Shot</label>
+                <select id="shotSelect"></select>
+            </div>
+
+            <div class="control-group" id="specificMetricGroups">
+                <label style="margin-top:0.5rem">Select Suite</label>
+                <select id="specificSuiteSelect"></select>
+                
+                <label style="margin-top:0.5rem">Select Dataset</label>
+                <select id="specificDatasetSelect"></select>
+                
+                <label style="margin-top:0.5rem">Select Target</label>
+                <select id="specificTaskSelect"></select>
+            </div>
+
+            <div class="legend-info">
+                <div style="margin-bottom: 8px; font-weight: 600; color: white;">Visual Legend</div>
+                <div class="legend-item"><div class="color-box" style="background: var(--color-monolingual)"></div> Monolingual</div>
+                <div class="legend-item"><div class="color-box" style="background: var(--color-dochplt)"></div> DocHPLT</div>
+                <div class="legend-item"><div class="color-box" style="background: var(--color-fineopus)"></div> FineOpus</div>
+                <div style="margin: 10px 0 4px 0; font-size: 0.8rem;">Shots:</div>
+                <div class="legend-item"><div class="line-box"></div> Solid line (1st shot, e.g. 0-shot)</div>
+                <div class="legend-item"><div class="line-box line-dash"></div> Dashed / Dotted lines (Different N-shots)</div>
+                <div style="margin: 10px 0 4px 0; font-size: 0.8rem; line-height: 1.3; color: #cbd5e1;">
+                    * When viewing multiple languages, colors automatically represent the language! Plotly's legend on the right will detail every line precisely.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="glass-panel" style="flex: 1; display: flex; flex-direction: column;">
+            <h2 id="chartTitle">Experiment Metrics</h2>
+            <div id="chart-container">
+                <div class="empty-state" id="emptyState">
+                    <h3>No Data Loaded</h3>
+                    <p>Select your results.csv file in the sidebar.</p>
+                </div>
+            </div>
+            <div id="tasks-involved-container" style="margin-top: 1.5rem; padding: 1rem; background: rgba(0,0,0,0.2); border-radius: 8px; font-size: 0.85rem; color: #cbd5e1; display: none; line-height: 1.4;">
+                <strong style="color: white;">Tasks Involved:</strong> <span id="tasks-involved-list"></span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let globalData = [];
+        let parsedRows = [];
+        let uniqueLangs = new Set();
+        let uniqueShots = new Set();
+        let uniqueMetrics = [];
+        
+        const fileInput = document.getElementById('csvFileInput');
+        const filtersArea = document.getElementById('filtersArea');
+        const viewMode = document.getElementById('viewMode');
+        const langGroup = document.getElementById('langGroup');
+        const langSelect = document.getElementById('langSelect');
+        const shotGroup = document.getElementById('shotGroup');
+        const shotSelect = document.getElementById('shotSelect');
+        const specificMetricGroups = document.getElementById('specificMetricGroups');
+        const specificSuiteSelect = document.getElementById('specificSuiteSelect');
+        const specificDatasetSelect = document.getElementById('specificDatasetSelect');
+        const specificTaskSelect = document.getElementById('specificTaskSelect');
+        const chartContainer = document.getElementById('chart-container');
+        const chartTitle = document.getElementById('chartTitle');
+        
+        let metricHierarchy = {};
+
+        const FAMILY_COLORS = {
+            'monolingual': '#10b981',
+            'dochplt_par': '#3b82f6',
+            'fineopus_par': '#8b5cf6'
+        };
+        const FAMILY_DASH = {'monolingual': 'solid', 'dochplt_par': 'dash', 'fineopus_par': 'dot'};
+        const FAMILY_SYMBOL = {'monolingual': 'circle', 'dochplt_par': 'square', 'fineopus_par': 'diamond'};
+        const LANG_COLORS = ['#ef4444', '#f97316', '#eab308', '#84cc16', '#06b6d4', '#ec4899', '#a855f7', '#14b8a6', '#f43f5e', '#3b82f6'];
+
+        const layoutTemplate = {
+            plot_bgcolor: '#0f172a',
+            paper_bgcolor: '#0f172a',
+            font: { family: 'Inter, sans-serif', color: '#f8fafc' },
+            xaxis: { gridcolor: '#334155', title: { text: 'Tokens Seen', font: { size: 14 } } },
+            yaxis: { gridcolor: '#334155', title: { text: 'Accuracy', font: { size: 14 } } },
+            legend: { orientation: 'h', y: -0.2 },
+            margin: { t: 20, r: 20, l: 60, b: 80 },
+            hovermode: 'closest'
+        };
+
+        // Auto-load results.csv
+        Papa.parse('results.csv', {
+            download: true,
+            header: true, 
+            dynamicTyping: true, 
+            skipEmptyLines: true,
+            complete: function(res) { 
+                parseAndInitialize(res.data, res.meta.fields); 
+            },
+            error: function(err) {
+                console.error("Could not auto-load results.csv", err);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            Papa.parse(file, {
+                header: true, dynamicTyping: true, skipEmptyLines: true,
+                complete: function(res) { parseAndInitialize(res.data, res.meta.fields); }
+            });
+        });
+
+        function parseAndInitialize(data, headers) {
+            uniqueLangs.clear();
+            uniqueShots.clear();
+            parsedRows = [];
+
+            // Regex to parse "family config (shots)"
+            const configRegex = /^([^\s]+)\s+([^\s]+)\s+\(([^)]+)\)$/;
+
+            function normalizeLanguage(l) {
+                if (l === 'el-en' || l === 'ell_Grek') return 'Greek';
+                if (l === 'en-tr' || l === 'tur_Latn') return 'Turkish';
+                if (l === 'en-uk' || l === 'ukr_Cyrl') return 'Ukrainian';
+                return l;
+            }
+
+            data.forEach(row => {
+                if (!row.Config) return;
+                const match = row.Config.match(configRegex);
+                let family = "Unknown", lang = "Unknown", shots = "Unknown";
+                
+                if (match) {
+                    family = match[1];
+                    lang = normalizeLanguage(match[2]);
+                    shots = match[3];
+                } else {
+                    // Fallback
+                    const parts = row.Config.split(' ');
+                    if (parts.length >= 3) {
+                        family = parts[0];
+                        lang = normalizeLanguage(parts[1]);
+                        shots = parts.slice(2).join(' ').replace(/[()]/g, '');
+                    }
+                }
+
+                uniqueLangs.add(lang);
+                uniqueShots.add(shots);
+
+                parsedRows.push({
+                    ...row,
+                    _family: family,
+                    _lang: lang,
+                    _shots: shots
+                });
+            });
+
+            // Populate Metrics
+            const exclude = ['Config', 'Iteration', 'Tokens_Seen'];
+            uniqueMetrics = headers.filter(h => !exclude.includes(h));
+            
+            metricHierarchy = {};
+            uniqueMetrics.forEach(m => {
+                let suite = 'Other';
+                let rest = m;
+                
+                if (m.startsWith('lmh_mono_')) { suite = 'LM Harness'; rest = m.replace('lmh_mono_', ''); }
+                else if (m.startsWith('lm_harness_')) { suite = 'LM Harness'; rest = m.replace('lm_harness_', ''); }
+                else if (m.startsWith('le_eng_')) { suite = 'Lighteval English'; rest = m.replace('le_eng_', ''); }
+                else if (m.startsWith('le_trans_')) { suite = 'Lighteval Translation'; rest = m.replace('le_trans_', ''); }
+                
+                let dataset, task;
+                
+                if (rest.startsWith('global_mmlu')) {
+                    dataset = 'global_mmlu';
+                    task = rest === 'global_mmlu' ? 'Overall' : rest.replace('global_mmlu_', '');
+                } else if (suite === 'Lighteval Translation' || rest.includes('-')) {
+                    // Group all translation directions under 'flores'
+                    dataset = 'flores';
+                    task = rest.replace(/^flores_/, '');
+                } else {
+                    const parts = rest.split('_');
+                    if (parts.length > 1) {
+                        dataset = parts[0];
+                        task = parts.slice(1).join('_');
+                    } else {
+                        dataset = rest;
+                        task = 'Overall';
+                    }
+                }
+                
+                if (!metricHierarchy[suite]) metricHierarchy[suite] = {};
+                if (!metricHierarchy[suite][dataset]) metricHierarchy[suite][dataset] = [];
+                
+                metricHierarchy[suite][dataset].push({ id: m, label: task });
+            });
+            // Populate Filters First!
+            langSelect.innerHTML = '<option value="all">All Languages</option>';
+            [...uniqueLangs].sort().forEach(l => langSelect.innerHTML += `<option value="${l}">${l}</option>`);
+
+            shotSelect.innerHTML = '<option value="all">All Shots</option>';
+            [...uniqueShots].sort().forEach(s => shotSelect.innerHTML += `<option value="${s}">${s}</option>`);
+
+            // Populate Metric Dropdowns
+            populateSpecificSuites(true);
+
+            filtersArea.style.display = 'flex';
+            document.getElementById('emptyState').style.display = 'none';
+            
+            updateFiltersVisibility();
+        }
+
+        function populateSpecificSuites(skipRender) {
+            specificSuiteSelect.innerHTML = '';
+            Object.keys(metricHierarchy).sort().forEach(s => {
+                specificSuiteSelect.innerHTML += `<option value="${s}">${s}</option>`;
+            });
+            populateSpecificDatasets(skipRender);
+        }
+
+        function populateSpecificDatasets(skipRender) {
+            specificDatasetSelect.innerHTML = '';
+            const suite = specificSuiteSelect.value;
+            if (suite && metricHierarchy[suite]) {
+                Object.keys(metricHierarchy[suite]).sort().forEach(d => {
+                    specificDatasetSelect.innerHTML += `<option value="${d}">${d}</option>`;
+                });
+            }
+            populateSpecificTasks(skipRender);
+        }
+
+        function populateSpecificTasks(skipRender) {
+            specificTaskSelect.innerHTML = '';
+            const suite = specificSuiteSelect.value;
+            const dataset = specificDatasetSelect.value;
+            if (suite && dataset && metricHierarchy[suite][dataset]) {
+                metricHierarchy[suite][dataset].sort((a,b)=>a.label.localeCompare(b.label)).forEach(t => {
+                    specificTaskSelect.innerHTML += `<option value="${t.id}">${t.label.replace(/_/g, ' ')}</option>`;
+                });
+            }
+            if (skipRender !== true) renderChart();
+        }
+
+        viewMode.addEventListener('change', updateFiltersVisibility);
+        [langSelect, shotSelect].forEach(el => el.addEventListener('change', renderChart));
+        
+        specificSuiteSelect.addEventListener('change', populateSpecificDatasets);
+        specificDatasetSelect.addEventListener('change', populateSpecificTasks);
+        specificTaskSelect.addEventListener('change', renderChart);
+
+        function updateFiltersVisibility() {
+            const mode = viewMode.value;
+            
+            if (mode === 'overview') {
+                langGroup.style.display = 'none';
+                shotGroup.style.display = 'none';
+            } else if (mode === 'average_family') {
+                langGroup.style.display = 'none';
+                shotGroup.style.display = 'flex';
+            } else if (mode === 'by_language') {
+                langGroup.style.display = 'flex';
+                shotGroup.style.display = 'flex';
+            } else if (mode === 'by_shot') {
+                shotGroup.style.display = 'flex';
+                langGroup.style.display = 'flex';
+            }
+
+            renderChart();
+        }
+
+        function renderChart() {
+            if (parsedRows.length === 0) return;
+
+            const mode = viewMode.value;
+            const lang = langSelect.value;
+            const shot = shotSelect.value;
+            
+            let targetMetric = specificTaskSelect.value;
+            if (!targetMetric) return;
+
+            // Filter data
+            let filtered = parsedRows;
+            
+            if (mode === 'by_language' && lang !== 'all') {
+                filtered = filtered.filter(r => r._lang === lang);
+            }
+            if (mode === 'by_language' && shot !== 'all') {
+                filtered = filtered.filter(r => r._shots === shot);
+            }
+            
+            if (mode === 'by_shot' && shot !== 'all') {
+                filtered = filtered.filter(r => r._shots === shot);
+            }
+            if (mode === 'by_shot' && lang !== 'all') {
+                filtered = filtered.filter(r => r._lang === lang);
+            }
+
+            if (mode === 'average_family' && shot !== 'all') {
+                filtered = filtered.filter(r => r._shots === shot);
+            }
+
+            // Group by full Config for plotting
+            const groups = {};
+            if (mode === 'average_family') {
+                const tempGroups = {};
+                filtered.forEach(row => {
+                    if (row[targetMetric] == null) return;
+                    const cName = `${row._family} (${row._shots}) Average`;
+                    if (!tempGroups[cName]) {
+                        tempGroups[cName] = { family: row._family, shots: row._shots, xMap: {} };
+                    }
+                    const x = row.Tokens_Seen || row.Iteration;
+                    if (!tempGroups[cName].xMap[x]) tempGroups[cName].xMap[x] = [];
+                    tempGroups[cName].xMap[x].push(row[targetMetric]);
+                });
+                
+                for (const cName in tempGroups) {
+                    const tg = tempGroups[cName];
+                    groups[cName] = { x: [], y: [], family: tg.family, lang: 'all', shots: tg.shots };
+                    const sortedX = Object.keys(tg.xMap).map(Number).sort((a,b) => a-b);
+                    for (const x of sortedX) {
+                        const vals = tg.xMap[x];
+                        const avg = vals.reduce((sum, v) => sum + v, 0) / vals.length;
+                        groups[cName].x.push(x);
+                        groups[cName].y.push(avg);
+                    }
+                }
+            } else {
+                filtered.forEach(row => {
+                    if (row[targetMetric] == null) return;
+                    
+                    const cName = row.Config;
+                    if (!groups[cName]) {
+                        groups[cName] = { 
+                            x: [], y: [], 
+                            family: row._family, 
+                            lang: row._lang, 
+                            shots: row._shots 
+                        };
+                    }
+                    groups[cName].x.push(row.Tokens_Seen || row.Iteration);
+                    groups[cName].y.push(row[targetMetric]);
+                });
+            }
+
+            // Create Traces
+            const traces = [];
+            Object.keys(groups).forEach(cName => {
+                const g = groups[cName];
+                
+                // Ensure data is sorted by X before EMA calculation
+                const sortedIndices = g.x.map((val, ind) => ind).sort((a,b) => g.x[a] - g.x[b]);
+                const sortedX = sortedIndices.map(i => g.x[i]);
+                const sortedY = sortedIndices.map(i => g.y[i]);
+
+                // Calculate EMA2
+                const alpha = 2 / (2 + 1); // Alpha for period 2
+                const emaY = [];
+                let currentEma = sortedY[0];
+                for (let i = 0; i < sortedY.length; i++) {
+                    currentEma = (sortedY[i] * alpha) + (currentEma * (1 - alpha));
+                    emaY.push(currentEma);
+                }
+                
+                let color, dashStyle, symbolStyle = 'circle';
+                
+                // Dynamically map dash styles to shots to ensure each N-shot is distinct
+                const sortedShots = Array.from(uniqueShots).sort();
+                const shotIndex = sortedShots.indexOf(g.shots);
+                const DASH_STYLES = ['solid', 'dash', 'dot', 'dashdot', 'longdash', 'longdashdot'];
+                const dynamicShotDash = DASH_STYLES[shotIndex % DASH_STYLES.length];
+                
+                // Dynamically map colors to languages so they are distinct!
+                const langIndex = Array.from(uniqueLangs).sort().indexOf(g.lang);
+                const langColor = LANG_COLORS[langIndex % LANG_COLORS.length];
+                
+                if (mode === 'by_language' || mode === 'average_family' || (mode === 'by_shot' && lang !== 'all')) {
+                    // Single language selected or averaging -> Colors represent Family
+                    color = FAMILY_COLORS[g.family] || '#a8a29e';
+                    dashStyle = dynamicShotDash;
+                } else if (mode === 'by_shot' && lang === 'all') {
+                    // Multiple languages -> Colors represent Language, Dash represents Family
+                    // Note: If looking at "All Shots" here, shots are not distinguished. Best used for a specific shot.
+                    color = langColor;
+                    dashStyle = FAMILY_DASH[g.family] || 'solid';
+                } else {
+                    // Overview (Everything) -> Color=Language, Dash=Shot, Symbol=Family
+                    color = langColor;
+                    dashStyle = dynamicShotDash;
+                    symbolStyle = FAMILY_SYMBOL[g.family] || 'circle';
+                }
+
+                // Trace for Exact Points (Transparent)
+                traces.push({
+                    name: cName + ' (Exact)',
+                    x: sortedX,
+                    y: sortedY,
+                    type: 'scatter',
+                    mode: 'markers',
+                    marker: { size: 6, color: color, symbol: symbolStyle, opacity: 0.35 },
+                    showlegend: false,
+                    hoverinfo: 'x+y'
+                });
+
+                // Trace for EMA2 Line
+                traces.push({
+                    name: cName,
+                    x: sortedX,
+                    y: emaY,
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { shape: 'spline', smoothing: 1.3, width: 3, color: color, dash: dashStyle },
+                    showlegend: true,
+                    connectgaps: true
+                });
+            });
+
+            // Build dynamic title
+            let titleText = `Metric: ${targetMetric.replace(/_/g, ' ')}`;
+            if (mode === 'average_family') titleText += `<br><span style="font-size:14px">Average Across All Languages | Shot: ${shot}</span>`;
+            if (mode === 'by_language') titleText += `<br><span style="font-size:14px">Language: ${lang} | Shot: ${shot}</span>`;
+            if (mode === 'by_shot') titleText += `<br><span style="font-size:14px">Shot: ${shot} | Language: ${lang}</span>`;
+            if (mode === 'overview') titleText += `<br><span style="font-size:14px">Overview (All Configurations)</span>`;
+            
+            chartTitle.innerHTML = titleText;
+
+            const layout = { ...layoutTemplate };
+            layout.yaxis.title.text = targetMetric.replace(/_/g, ' ');
+
+            const config = {
+                responsive: true, displayModeBar: true, displaylogo: false,
+                modeBarButtonsToRemove: ['lasso2d', 'select2d'],
+                toImageButtonOptions: { format: 'png', filename: `plot_${mode}_${lang}_${shot}`, height: 800, width: 1200, scale: 2 }
+            };
+
+            Plotly.newPlot(chartContainer, traces, layout, config);
+
+            // Populate Tasks Involved List
+            const suite = specificSuiteSelect.value;
+            const dataset = specificDatasetSelect.value;
+            const currentTaskRaw = specificTaskSelect.options[specificTaskSelect.selectedIndex].text;
+            
+            let involvedTasks = [];
+            if (dataset === 'all') {
+                // If it is a suite-wide aggregate, ONLY list datasets that actually generated this specific metric!
+                involvedTasks = Object.keys(metricHierarchy[suite])
+                    .filter(d => d !== 'all')
+                    .filter(d => {
+                        return metricHierarchy[suite][d].some(t => {
+                            const lbl = t.label.replace(/_/g, ' ');
+                            return lbl === currentTaskRaw || lbl.endsWith(' ' + currentTaskRaw);
+                        });
+                    });
+            } else {
+                // Check if this is a dataset-level aggregate (e.g. MMLU acc) by looking for subtasks
+                const subtasks = metricHierarchy[suite][dataset]
+                    .map(t => t.label.replace(/_/g, ' '))
+                    .filter(l => l !== currentTaskRaw && l.endsWith(' ' + currentTaskRaw));
+                    
+                if (subtasks.length > 0) {
+                    involvedTasks = subtasks.map(l => l.replace(' ' + currentTaskRaw, ''));
+                } else {
+                    involvedTasks = [`${dataset} (${currentTaskRaw})`];
+                }
+            }
+            
+            const tasksContainer = document.getElementById('tasks-involved-container');
+            const tasksList = document.getElementById('tasks-involved-list');
+            
+            if (involvedTasks.length > 0) {
+                tasksList.textContent = involvedTasks.join(', ');
+                tasksContainer.style.display = 'block';
+            } else {
+                tasksContainer.style.display = 'none';
+            }
+        }
+
+    </script>
+</body>
+</html>
